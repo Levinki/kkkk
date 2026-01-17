@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Browser-Minecraft 2026 Ultimate</title>
+<style>
+body{margin:0;overflow:hidden;font-family:'Press Start 2P',cursive;background:#000;color:#fff;}
+#crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:20px;pointer-events:none;}
+#hud{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);}
+#heart-container,#hunger-container,#hotbar{display:flex;gap:2px;margin-bottom:5px;}
+.slot{width:40px;height:40px;background:rgba(139,139,139,0.5);display:flex;align-items:center;justify-content:center;border:2px solid #555;}
+.slot.active{border-color:#fff;background:rgba(255,255,255,0.2);}
+#totem-anim{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(255,215,0,0.3);display:none;justify-content:center;align-items:center;font-size:100px;}
+#keybinds{position:absolute;top:10px;left:10px;color:white;}
+#keybinds button{margin:2px;padding:2px;}
+#craftingUI{position:absolute;top:50px;left:10px;color:white;background:rgba(0,0,0,0.6);padding:5px;display:none;}
+</style>
+</head>
+<body>
+<div id="totem-anim">😇</div>
+<div id="crosshair">+</div>
+<div id="hud">
+  <div id="heart-container"></div>
+  <div id="hunger-container"></div>
+  <div id="hotbar">
+    <div class="slot active">🗡️</div>
+    <div class="slot">⛏️</div>
+    <div class="slot">🏹</div>
+    <div class="slot">🥩</div>
+    <div class="slot">🧱</div>
+    <div class="slot">🪽</div>
+    <div class="slot">💎</div>
+    <div class="slot">🪵</div>
+    <div class="slot">👁️</div>
+  </div>
+</div>
+<div id="keybinds">
+  <button onclick="changeKey('forward')">Vorwärts</button>
+  <button onclick="changeKey('backward')">Rückwärts</button>
+  <button onclick="changeKey('left')">Links</button>
+  <button onclick="changeKey('right')">Rechts</button>
+  <button onclick="changeKey('jump')">Springen</button>
+  <button onclick="changeKey('attack')">Angriff</button>
+  <button onclick="changeKey('shield')">Schild</button>
+  <button onclick="document.getElementById('craftingUI').style.display='block';">Crafting</button>
+</div>
+<div id="craftingUI">Crafting-Fenster: [Bsp: 🪵+🪵=Planke]</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+import { PointerLockControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/PointerLockControls.js';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x7ec0ff);
+const camera=new THREE.PerspectiveCamera(75,window.innerWidth/window.innerHeight,0.1,1000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const controls=new PointerLockControls(camera,document.body);
+document.body.addEventListener('click',()=>controls.lock());
+
+// --- Player ---
+let player={
+  hp:20,hunger:20,xp:0,level:0,pos:new THREE.Vector3(0,2,0),
+  hasTotem:true,inventory:[],armor:{helmet:null,chest:null,legs:null,boots:null},shield:false,onGround:true,velocity:new THREE.Vector3(),
+  elytra:false
+};
+const keys={};
+let keyMap={
+  forward:"KeyW",backward:"KeyS",left:"KeyA",right:"KeyD",
+  jump:"Space",attack:"Mouse0",shield:"Mouse2"
+};
+function changeKey(action){
+  alert("Drücke die neue Taste für: "+action);
+  function keyListener(e){
+    if(e.code){keyMap[action]=e.code;window.removeEventListener("keydown",keyListener);
+      alert(action+" ist jetzt auf "+e.code);}
+  }
+  window.addEventListener("keydown",keyListener);
+}
+
+// --- HUD ---
+function updateHUD(){
+  document.getElementById("heart-container").innerHTML="❤️".repeat(Math.ceil(player.hp/2));
+  document.getElementById("hunger-container").innerHTML="🍗".repeat(Math.ceil(player.hunger/2));
+}
+
+// --- Key Events ---
+window.addEventListener("keydown",e=>keys[e.code]=true);
+window.addEventListener("keyup",e=>keys[e.code]=false);
+window.addEventListener("mousedown",e=>{
+  keys[e.button===0?"Mouse0":e.button===2?"Mouse2":"MouseX"]=true;
+});
+window.addEventListener("mouseup",e=>{
+  keys[e.button===0?"Mouse0":e.button===2?"Mouse2":"MouseX"]=false;
+});
+
+// --- Licht & Boden ---
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,1.2));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshLambertMaterial({color:0x559944}));
+ground.rotation.x=-Math.PI/2; scene.add(ground);
+
+// --- Blöcke & Voxel ---
+const voxels={};
+function addVoxel(x,y,z,type){
+  const geo=new THREE.BoxGeometry(1,1,1);
+  let mat=new THREE.MeshLambertMaterial({color:0x00ff00});
+  if(type==="stone") mat=new THREE.MeshLambertMaterial({color:0x888888});
+  if(type==="dirt") mat=new THREE.MeshLambertMaterial({color:0x964B00});
+  if(type==="brick") mat=new THREE.MeshLambertMaterial({color:0xAA5555});
+  const voxel=new THREE.Mesh(geo,mat);
+  voxel.position.set(x,y,z); scene.add(voxel);
+  voxels[`${x},${y},${z}`]=voxel;
+}
+
+// --- Nether & End Portale ---
+const portals=[];
+function addPortal(x,y,z,dim){
+  const geo=new THREE.BoxGeometry(2,3,0.2);
+  let mat=new THREE.MeshBasicMaterial({color:dim==="nether"?0x800000:0x000080});
+  const portal=new THREE.Mesh(geo,mat);
+  portal.position.set(x,y,z);
+  scene.add(portal); portals.push({mesh:portal,dim:dim});
+}
+
+// --- Mobs & Totem-Farm ---
+let mobs=[];
+function spawnMob(type,x,z){
+  const geo=new THREE.BoxGeometry(0.6,1.9,0.6);
+  const mat=new THREE.MeshLambertMaterial({color:type==="creeper"?0x00ff00:type==="villager"?0xffff00:0x444444});
+  const mob=new THREE.Mesh(geo,mat);
+  mob.position.set(x,1,z); mob.userData={type:type,hp:20};
+  scene.add(mob); mobs.push(mob);
+}
+// Totem-Farm spawn
+for(let i=0;i<5;i++) spawnMob("zombie",Math.random()*20-10,Math.random()*20-10);
+for(let i=0;i<3;i++) spawnMob("creeper",Math.random()*20-10,Math.random()*20-10);
+for(let i=0;i<2;i++) spawnMob("illager",Math.random()*20-10,Math.random()*20-10);
+for(let i=0;i<2;i++) spawnMob("villager",Math.random()*20-10,Math.random()*20-10);
+
+// --- Portale ---
+addPortal(10,1,0,"nether");
+addPortal(20,1,0,"end");
+
+// --- Blöcke ---
+for(let x=-10;x<10;x++){for(let z=-10;z<10;z++){addVoxel(x,0,z,"grass");}}
+
+// --- Elytra Flug ---
+function handleElytra(){
+  if(player.elytra && keys[keyMap.jump]){
+    player.velocity.y=0.1;
+    controls.moveForward(keys[keyMap.forward]?0.2:0);
+  }
+}
+
+// --- Creeper Explosion ---
+function explode(creeper){
+  scene.remove(creeper); mobs.splice(mobs.indexOf(creeper),1);
+  if(!player.shield){player.hp-=10;
+    document.getElementById("totem-anim").style.display="flex";
+    setTimeout(()=>document.getElementById("totem-anim").style.display="none",1000);}
+}
+
+// --- Angriff ---
+function attack(){
+  const ray=new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(0,0),camera);
+  const hits=ray.intersectObjects(mobs.map(m=>m));
+  if(hits.length>0){const m=hits[0].object; m.userData.hp-=10;
+    if(m.userData.hp<=0){scene.remove(m); mobs.splice(mobs.indexOf(m),1);
+      if(Math.random()>0.7){player.hasTotem=true;}}}
+}
+
+// --- Animate Loop ---
+function animate(){
+  requestAnimationFrame(animate);
+  if(controls.isLocked){
+    if(keys[keyMap.forward]) controls.moveForward(0.12);
+    if(keys[keyMap.backward]) controls.moveForward(-0.12);
+    if(keys[keyMap.left]) controls.moveRight(-0.12);
+    if(keys[keyMap.right]) controls.moveRight(0.12);
+    if(keys[keyMap.jump] && player.onGround) player.velocity.y=0.2;
+    if(keys[keyMap.attack]) attack();
+    if(keys[keyMap.shield]) player.shield=true; else player.shield=false;
+    if(keys[keyMap.forward]||keys[keyMap.backward]||keys[keyMap.left]||keys[keyMap.right]) player.hunger-=0.005;
+    if(player.hunger<=0){player.hp-=0.01;player.hunger=0;}
+    handleElytra();
+    mobs.forEach(m=>{
+      const dist=m.position.distanceTo(camera.position);
+      if(dist<5){const dir=new THREE.Vector3().subVectors(camera.position,m.position).normalize();m.position.add(dir.multiplyScalar(0.02));}
+      if(m.userData.type==="creeper" && dist<2) explode(m);
+    });
+    portals.forEach(p=>{
+      if(camera.position.distanceTo(p.mesh.position)<1.5){
+        if(p.dim==="nether") camera.position.set(0,2,50);
+        if(p.dim==="end") camera.position.set(50,2,0);
+      }
+    });
+    updateHUD();
+  }
+  renderer.render(scene,camera);
+}
+camera.position.y=2;
+animate();
+</script>
+</body>
+</html>
